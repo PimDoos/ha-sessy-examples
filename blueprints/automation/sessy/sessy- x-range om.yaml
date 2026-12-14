@@ -3,21 +3,23 @@ max_exceeded: silent
 
 blueprint:
   name: Sessy X range on the Meter
+  source_url: https://github.com/PimDoos/ha-sessy-examples/blob/main/blueprints/automation/sessy/sessy-%20x-range%20om.yaml
   description: >
-    Control a Sessy Battery according to a grid sensor
+    Control Sessy Batteries (generated from the Marstek blueprint) according to a grid sensor and a target range or manual override
 
-    **Version: 2.0**
+    **Version: 2.4**
 
-    New: setpoint template  
+    Changed: Order by State of Charge is now off at 0 (was below 5)
+    
+    Fixes & improvements: priority offset, standby mode check, grid unavailable stop, SOC unknown handling, log warnings.
+    
 
-    New: start condition
-
-    Improved: Blueprint setup reordered inputs and collapsed sections
-
-    Improved: code, split max difference and absolute limit
+    📘 [Information ](https://github.com/Tazzios/ha-marstek/tree/main/blueprints) and [documentation](https://github.com/Tazzios/ha-marstek/blob/main/blueprints/Documentation.md)
 
   author: Tazzios
   domain: automation
+  homeassistant:
+    min_version: 2024.10.0
   input:
     battery_section:
       name: Battery selection
@@ -44,7 +46,7 @@ blueprint:
               unit_of_measurement: "%"
         battery_soc_max:
           name: Maximum State of Charge
-          description: Batteries above this level will not participate  with charging.
+          description: Batteries above this level will not participate with charging.
           default: 100
           selector:
             number:
@@ -60,11 +62,11 @@ blueprint:
       input:
         sort_by_soc:
           name: Order by State of Charge
-          description: order the batteries by State of Charge and keep the SOC difference between set percentages. **Below 5 means off**, then the Priority offset template will be applied.
+          description: order the batteries by State of Charge and keep the SOC difference between set percentages. **0 means off**, then the Priority offset template will be applied.
           default: 10
           selector:
             number:
-              min: 1
+              min: 0
               max: 50
               unit_of_measurement: "%"
         priority_offset_template:
@@ -121,7 +123,7 @@ blueprint:
               unit_of_measurement: "Watt"
         setpoint_max:
           name: Maximum discharging
-          description: Total discharging power for all batteries combined.If this is 0, discharging is disabled.
+          description: Total discharging power for all batteries combined. If this is 0, discharging is disabled.
           default: 12000
           selector:
             number:
@@ -150,8 +152,8 @@ blueprint:
           default: -200
           selector:
             number:
-              min: -10000
-              max: 5000
+              min: -25000
+              max: 25000
               mode: box
               unit_of_measurement: "Watt"
         setpoint_target_max:
@@ -160,8 +162,8 @@ blueprint:
           default: 200
           selector:
             number:
-              min: -5000
-              max: 10000
+              min: -25000
+              max: 25000
               mode: box
               unit_of_measurement: "Watt"
 
@@ -186,34 +188,43 @@ blueprint:
         setpoint_template:
           name: setpoint template
           description: Custom code to change the setpoint for the batteries.
-          default: "{{ corrected_net_load }}"
+          default: ""
           selector:
             template:
 
     smooth_section:
       name: smoothing
-      description: Various options to control setpoint smoothing.
+      description: The smoothing settings are applied in the order shown, with only one setting applied at a time. The minimum and maximum difference limits are always applied after smoothing. 
       icon: mdi:waves
       collapsed: true
-      input:
-        smoothing_min_watts:
-          name: Minimum differents
-          description: Hysteresis, minimum difference (in watts) between the previous and new setpoints. This value should not be lower than the minimum power of a single battery.
-          default: 25
+      input: 
+        smoothing_factor_zero:
+          name: smoothing factor when passing zero
+          description: This smoothing factor is used when the setpoint crosses zero. Lower values can help to prevent switching between charge and discharge. Set to 1 to disable.
+          default: 0.3
+          selector:
+            number:
+              step: 0.01
+              min: 0.01
+              max: 1
+        smoothing_near_targets:
+          name: Smoothing near targets
+          description: Range within the grid targets limits where the smoothing is applied.
+          default: 150
           selector:
             number:
               min: 0
-              max: 500
+              max: 2000
               unit_of_measurement: "Watt"
-        smoothing_max_watts:
-          name: Maximum differents
-          description: Maximum difference between the previous and new setpoints
-          default: 2000
+        smoothing_near_targets_factor:
+          name: Smoothing factor near grid target
+          description: Smoothing factor when approaching the grid target limits. Set to 1 to disable.
+          default: 0.5
           selector:
             number:
-              min: 50
-              max: 10000
-              unit_of_measurement: "Watt"
+              step: 0.01
+              min: 0.01
+              max: 1
         smoothing_above:
           name: Smoothing above
           description: Apply smoothing only when the setpoint rises above this value.
@@ -225,22 +236,31 @@ blueprint:
               unit_of_measurement: "Watt"
         smoothing_factor:
           name: smoothing factor
-          description: Scales the change between setpoints. Example; old setpoint 1500 new 500 and factor 0.7. The differents 1500-500= 1000*0.7=700 new setpoint will be 1500-700=800. Set to 1 to disable.
+          description: Scales the change between setpoints. Example; old setpoint 1500 new 500 and factor 0.7. The difference 1500-500= 1000*0.7=700 new setpoint will be 1500-700=800. Set to 1 to disable.
           default: 0.7
           selector:
             number:
               step: 0.01
               min: 0.01
-              max: 1
-        smoothing_factor_zero:
-          name: smoothing factor when passing zero
-          description: This smoothing factor is used when the setpoint crosses zero. Lower values can help to prevent switching between charge and discharge. Set to 1 to disable.
-          default: 0.3
+              max: 1              
+        smoothing_min_watts:
+          name: Minimum difference
+          description: Hysteresis, minimum difference (in watts) between the previous and new setpoints. This value should not be lower than the minimum power of a single battery.
+          default: 25
           selector:
             number:
-              step: 0.01
-              min: 0.01
-              max: 1
+              min: 0
+              max: 500
+              unit_of_measurement: "Watt"
+        smoothing_max_watts:
+          name: Maximum difference
+          description: Maximum difference between the previous and new setpoints
+          default: 2000
+          selector:
+            number:
+              min: 50
+              max: 10000
+              unit_of_measurement: "Watt"
 
     script_section:
       name: Script options
@@ -284,7 +304,7 @@ blueprint:
             boolean: {}
 
 variables:
-  # Batttery selection
+  # Battery selection
   device_ids: !input battery_device
   min_battery_level: !input battery_soc_min
   max_battery_level: !input battery_soc_max
@@ -306,7 +326,6 @@ variables:
   # Target
   grid_entity: !input grid_entity
   offset_entity: !input offset_entity
-  # input offset_template is direcly used
 
   # Setpoint
   target_min: !input setpoint_target_min
@@ -318,6 +337,9 @@ variables:
   smoothing_above: !input smoothing_above
   smoothing_factor: !input smoothing_factor
   smoothing_factor_zero: !input smoothing_factor_zero
+  smoothing_near_targets: !input smoothing_near_targets
+  smoothing_near_targets_factor: !input smoothing_near_targets_factor
+
 
   # Script
   start_condition: !input start_condition
@@ -325,40 +347,49 @@ variables:
   stop_action_additional: !input stop_action_additional
   debug: !input debug
 
-trigger:
+  #Entity Search Values for the Sessy integration.
+  esv_ac_power: "_power_setpoint$"
+  esv_soc: "(?<!minimum_)state_of_charge$"
+  esv_strategy: "_power_strategy$"
+  esv_setpoint: "_power_setpoint$"
+  esv_state: "_system_state$"
+
+
+triggers:
+  # Also trigger on unknown/unavailable: grid is then none and the setpoint goes to 0.
+  # to: ~ = every state change, but no attribute-only changes.
   - trigger: state
     entity_id: !input grid_entity
-
+    to: ~
   - trigger: homeassistant
     event: start
 
-action:
+actions:
+  # calculate setpoint data
   - variables:
+
       # Get grid power and convert to Watts
       grid: >
-        {% set multiplier = 0 %} 
         {% set grid_unit = state_attr(grid_entity, "unit_of_measurement") %}
-        {% if grid_unit == "W" %}
-          {% set multiplier = 1 %}
-        {% elif grid_unit == "kW" %}
-          {% set multiplier = 1000 %}
-        {% endif %}
-        {% set grid_power = states(grid_entity) | float %}
-        {{ grid_power * multiplier }}
+        {% set multiplier = 1 if grid_unit == "W" else 1000 if grid_unit == "kW" else 1 %}
+        {% set grid_power = states(grid_entity) | float(none) %}
+        {{ (grid_power * multiplier) if grid_power is not none else none }}
 
-      # Calculate offset
       offset_total: >
-        {{ (offset_entity if offset_entity is iterable else [offset_entity] | default([])) 
-        | map('states') 
-        | map('int', 0) 
-        | sum }}
+        {% set ents = [offset_entity] if offset_entity is string else (offset_entity or []) %}
+        {% set total = namespace(value=0) %}
+        {% for e in ents %}
+          {% set m = 1000 if state_attr(e, 'unit_of_measurement') == 'kW' else 1 %}
+          {% set total.value = total.value + (states(e) | float(0)) * m %}
+        {% endfor %}
+        {{ total.value }}
 
-      # Count all actueel delivered power of the batteries together
+      # Count all actual delivered power of the batteries together
       Battery_ac_power_total: >
         {% set total_ac_power = namespace(value=0) %}
 
         {% for dev in device_ids %}
-          {% set ac_entity = device_entities(dev) | select("search","_power_setpoint$") | list %}
+          {% set ac_entity = device_entities(dev) | select("search", esv_ac_power ) | list %}
           {% if ac_entity %}
             {% set ac_value = states(ac_entity[0]) | float(0) %}
             {% set total_ac_power.value = total_ac_power.value + ac_value %}
@@ -371,7 +402,7 @@ action:
       setpoint: >
         {{ 0 }}
 
-  # start_condition false with hard stop, setpoint 0 stop is implicit
+  # start_condition false or grid data unknown/unavailable with hard stop, setpoint 0 stop is implicit
   - choose:
       - conditions:
           - condition: not
@@ -397,9 +428,11 @@ action:
                     value_template: "{{ stop_action == 'Do not run the script' }}"
                 sequence:
                   - stop: "Stopped by stop_action"
-  # start_condition true
+  # start_condition true and grid known (grid unknown/unavailable: setpoint stays 0)
   - choose:
       - conditions:
+          - condition: template
+            value_template: "{{ grid is not none }}"
           - condition: or
             conditions:
               # No start_condition set
@@ -413,57 +446,84 @@ action:
               corrected_net_load: >
                 {% set net_load = Battery_ac_power_total + grid %}
                 {{ net_load - offset_total }}
+                
               setpoint_template: !input setpoint_template
+
               setpoint: >
-                {# set net_load = Battery_ac_power_total + grid #}
-                {# set corrected_net_load = net_load - offset_total #}
+                {% set raw_setpoint = 0 %}
+                {% if setpoint_template | trim != '' %}
 
+                {# Direct setpoint from template #}
+                  {% set raw_setpoint = setpoint_template | float(0) %}
 
-                {# --- apply offset template if valid ---#}
-                {% set corrected_net_load = setpoint_template | float(corrected_net_load) %}
-
-
-                {# --- determine target setpoint ---- #}
-                {% set target = 0 %}
-                {% if corrected_net_load < target_min %}
-                  {# te veel export -> laad batterij #}
-                  {% set target = corrected_net_load  - target_min %}
-                {% elif corrected_net_load > target_max %}
-                  {# te veel import -> ontlaad batterij #}
-                  {% set target = corrected_net_load - target_max %}
-                {% endif %}
-
-
-                {# --- minimal difference --- #}
-                {% if (target - Battery_ac_power_total) | abs < smoothing_min_watts %}
-                  {% set raw_setpoint = Battery_ac_power_total %}
+                  {# grid limit check #}
+                  {% set predicted_net = corrected_net_load + raw_setpoint %}
+                  {% if predicted_net > target_max %}
+                    {% set raw_setpoint =  (predicted_net - target_max) %}
+                  {% elif predicted_net < target_min %}
+                    {% set raw_setpoint = (target_min - predicted_net) %}
+                  {% else %}
+                    {% set insiderange = true %}
+                  {% endif %}                
+                  
                 {% else %}
-                  {% set raw_setpoint = target %}
+
+                  {# target check #}
+                  {% if corrected_net_load < target_min %}
+                    {% set raw_setpoint = corrected_net_load - target_min %}
+                  {% elif corrected_net_load > target_max %}
+                    {% set raw_setpoint = corrected_net_load - target_max %}
+                  {% else %}
+                    {% set insiderange = true %}  
+                  {% endif %}
+
                 {% endif %}
 
-                {# --- maximal difference --- #}
-                {% set raw_setpoint = [raw_setpoint, (Battery_ac_power_total - smoothing_max_watts)] | max %}
-                {% set raw_setpoint = [raw_setpoint, (Battery_ac_power_total + smoothing_max_watts)] | min %}
+                {# --- apply smoothing only inside target range --- #}
+                {% if insiderange %}                  
+                  {# --- crossing zero detection and smoothing --- #}
+                  {% if (raw_setpoint > 0 and Battery_ac_power_total < 0) or (raw_setpoint < 0 and Battery_ac_power_total > 0) %}
+                    {# Crossing zero: existing zero-crossing smoothing #}
+                    {% set sf = smoothing_factor_zero %}
 
+                  {# Smoothing near targets#}
+                  {% elif
+                    (raw_setpoint > 0 and corrected_net_load > target_max
+                      and (corrected_net_load - target_max) <= smoothing_near_targets)
+                    or
+                    (raw_setpoint < 0 and corrected_net_load < target_min
+                      and (target_min - corrected_net_load) <= smoothing_near_targets)
+                  %}
+
+                    {% set sf = smoothing_near_targets_factor %}
+
+                  {# smoothing above#}
+                  {% elif raw_setpoint > smoothing_above %}
+                    {% set sf = smoothing_factor %}
+
+                  {% else %}
+                    {# No smoothing #}
+                    {% set sf = 1 %}
+
+                  {% endif %}
+
+                  {# --- apply smoothing --- #}
+                  {% set raw_setpoint = sf * raw_setpoint + (1 - sf) * Battery_ac_power_total %}
+
+                  {% if (raw_setpoint - Battery_ac_power_total) | abs < smoothing_min_watts %}
+                    {% set raw_setpoint = Battery_ac_power_total %}
+                  {% endif %}
+
+                  {% set raw_setpoint = [raw_setpoint, (Battery_ac_power_total - smoothing_max_watts)] | max %}
+                  {% set raw_setpoint = [raw_setpoint, (Battery_ac_power_total + smoothing_max_watts)] | min %}
+
+                {% endif %}
 
                 {# --- absolute limits --- #}
                 {% set raw_setpoint = [raw_setpoint, min_setpoint] | max %}
                 {% set raw_setpoint = [raw_setpoint, max_setpoint] | min %}
 
-
-                {# --- crossing zero detection and smoothing --- #}
-                {% if (raw_setpoint > 0 and Battery_ac_power_total < 0) or  (raw_setpoint < 0 and Battery_ac_power_total > 0) %}
-                  {% set sf = smoothing_factor_zero  %}
-                {% elif raw_setpoint > smoothing_above %}
-                  {% set sf = smoothing_factor %} 
-                {% else %}
-                  {% set sf = 1 %} {# --- No smoothing below threshold --- #}
-                {% endif %}
-
-                {# --- exponential smoothing --- #}
-                {% set setpoint_smooth = sf * raw_setpoint + (1 - sf) * Battery_ac_power_total %}
-
-                {{ setpoint_smooth | round(0) }}
+                {{ raw_setpoint | round(0) }}
 
 
   - choose:
@@ -471,29 +531,26 @@ action:
           - condition: template
             value_template: "{{ debug }}"
         sequence:
-          - service: logbook.log
+          - action: logbook.log
             data:
               name: "Debug"
               message: >
-                grid: {{ grid }}
+                Debug1 power
+                grid: {{ grid }} 
                 offset_total: {{ offset_total }}
                 Battery_ac_power_total: {{ Battery_ac_power_total }}
                 setpoint: {{ setpoint }}
 
   # order devices
   - variables:
+      # Sort by soc
       device_ids: >
-        {% if device_ids is string %}
-            {% set device_ids = [ device_ids ] %}
-          {% else %}
-            {% set device_ids = device_ids %}
-        {% endif %}
 
-        {% if sort_by_soc >= 5  %}
-          {% set soc_map = namespace(list=[]) %}
+        {% if sort_by_soc > 0 %}
+          {% set soc_map = namespace(list=[], unknown=[]) %}
           {% for dev in device_ids %}
-            {% set soc_entity = device_entities(dev) | select("search", "(?<!minimum_)state_of_charge$") | list %}
-            {% if soc_entity %}
+            {% set soc_entity = device_entities(dev) | select("search", esv_soc) | list %}
+            {% if soc_entity and is_number(states(soc_entity[0])) %}
               {% set soc_value = states(soc_entity[0]) | int %}
               {% if setpoint < 0 %}
                 {# charge roundup #}
@@ -502,14 +559,16 @@ action:
                 {# Discharge round down #}
                 {% set soc_rounded = ((soc_value -1) // sort_by_soc) * sort_by_soc %}
               {% endif %}
-                {% set soc_map.list = soc_map.list + [[soc_rounded, dev]] %}
-              {% endif %}
+              {% set soc_map.list = soc_map.list + [[soc_rounded, dev]] %}
+            {% else %}
+              {% set soc_map.unknown = soc_map.unknown + [dev] %}
+            {% endif %}
           {% endfor %}
-          
-          {% if setpoint < 0 %} 
-            {{ soc_map.list | sort(attribute=0) | map('last') | list }}
+
+          {% if setpoint < 0 %}
+            {{ (soc_map.list | sort(attribute=0) | map('last') | list) + soc_map.unknown }}
           {% else %}
-            {{ soc_map.list | sort(attribute=0, reverse=True) | map('last') | list }}
+            {{ (soc_map.list | sort(attribute=0, reverse=True) | map('last') | list) + soc_map.unknown }}
           {% endif %}
         {% else %}
           {{ device_ids }}
@@ -518,11 +577,12 @@ action:
       battery_count: >
         {{ device_ids | count }}
 
+      # sort by offset
       priority_offset: >
-        {% if sort_by_soc < 5 %}
-            {{ priority_offset_template % battery_count }}
-        {% else%}    
-            {{ 0 }}
+        {% if sort_by_soc > 0 or battery_count == 0 %}
+          {{ 0 }}
+        {% else %}
+          {{ (priority_offset_template | int(0)) % battery_count }}
         {% endif %}
 
   - choose:
@@ -530,73 +590,105 @@ action:
           - condition: template
             value_template: "{{ debug }}"
         sequence:
-          - service: logbook.log
+          - action: logbook.log
             data:
               name: "Debug"
               message: >
+                Debug2 devices
                 device_ids: {{ device_ids }}
                 battery_count: {{ battery_count }}
                 priority_offset: {{ priority_offset }}
+
   # Battery entities into an array
   - variables:
       # Get Entity IDs from device IDs
-      battery_strategy_entity: |
+      battery_strategy_entity: >
         {% set entities = namespace(strategy=[]) %}
         {% for device_id in device_ids %}
-        {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search","_power_strategy$") | list | join("")] %}
+          {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search", esv_strategy) | list | join("")] %}
         {% endfor %}
         {{ entities.strategy[priority_offset:] + entities.strategy[:priority_offset] }}
-      battery_setpoint_entity: |
+
+      battery_setpoint_entity: >
         {% set entities = namespace(setpoint=[]) %}
         {% for device_id in device_ids %}
-        {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search","_power_setpoint$") | list | join("")] %}
+          {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search", esv_setpoint) | list | join("")] %}
         {% endfor %}
         {{ entities.setpoint[priority_offset:] + entities.setpoint[:priority_offset] }}
-      battery_soc_entity: |
+
+      battery_soc_entity: >
         {% set entities = namespace(soc=[]) %}
         {% for device_id in device_ids %}
-        {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search","(?<!minimum_)state_of_charge$") | list | join("")] %}
+          {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search", esv_soc) | list | join("")] %}
         {% endfor %}
         {{ entities.soc[priority_offset:] + entities.soc[:priority_offset] }}
-      battery_state_entity: |
+
+      battery_state_entity: >
         {% set entities = namespace(state=[]) %}
         {% for device_id in device_ids %}
-        {% set entities.state = entities.state + [device_entities(device_id) | list | select("search","_system_state$") | list | join("")] %}
+          {% set entities.state = entities.state + [device_entities(device_id) | list | select("search", esv_state) | list | join("")] %}
         {% endfor %}
         {{ entities.state[priority_offset:] + entities.state[:priority_offset] }}
 
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ debug }}"
+        sequence:
+          - action: logbook.log
+            data:
+              name: "Debug"
+              message: >
+                Debug3 entities
+                battery_strategy_entity: {{ battery_strategy_entity }}
+                battery_setpoint_entity: {{ battery_setpoint_entity }}
+                battery_soc_entity: {{ battery_soc_entity }}
+                battery_state_entity: {{ battery_state_entity }}
+
   - variables:
-      # Distribute setpoint across batteries
-      battery_setpoints: |
+      battery_setpoints: >
         {% set num_optimal = ((setpoint | abs) / balancing_battery_power) | round(0,'ceil') %}
         {% set batteries = namespace(entities=[], available=[], standby=[]) %}
 
+        {# Verdeel batteries in beschikbaar / standby #}
         {% for i in range(0,battery_count) %}
-          {% if batteries.available | count < num_optimal 
-          and states(battery_strategy_entity[i]) == "api"
-          and states(battery_state_entity[i]) != "error"
-          and (states(battery_soc_entity[i]) | int >= min_battery_level or setpoint < 0)
-          and (states(battery_state_entity[i]) != "battery_empty" or setpoint < 0)
-          and (states(battery_soc_entity[i]) | int <= max_battery_level or setpoint > 0) 
-          and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0) %}
+          {% if batteries.available | count < num_optimal
+            and states(battery_strategy_entity[i]) == "api"
+            and states(battery_state_entity[i]) != "error"
+            and (states(battery_soc_entity[i]) | int >= min_battery_level or setpoint < 0)
+            and (states(battery_state_entity[i]) != "battery_empty" or setpoint < 0)
+            and (states(battery_soc_entity[i]) | int <= max_battery_level or setpoint > 0)
+            and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0) %}
             {% set batteries.available = batteries.available + [i] %}
           {% else %}
             {% set batteries.standby = batteries.standby + [i] %}
           {% endif %}
-          
         {% endfor %}
+
+        {% set divisor = (batteries.available | count) if (batteries.available | count) > 0 else 1 %}
         {% for i in batteries.available %}
-          {% set value = (setpoint / (batteries.available | count)) | int %}
-          {% set value = [[value,-max_battery_power] | max, max_battery_power] | min %}
+          {% set value = (setpoint / divisor) | int %}
+
+          {# Pas max en min limieten toe #}
+          {% set value = [[value, -max_battery_power] | max, max_battery_power] | min %}
           {% if value | abs < min_battery_power %}
             {% set value = 0 %}
           {% endif %}
-          {% set batteries.entities = batteries.entities + [{"setpoint":battery_setpoint_entity[i], "strategy": battery_strategy_entity[i], "value":value}] %}
+          {% set batteries.entities = batteries.entities + [{
+            "setpoint": battery_setpoint_entity[i],
+            "strategy": battery_strategy_entity[i],
+            "value": value
+          }] %}
+        {% endfor %}
 
-        {% endfor %}
         {% for i in batteries.standby %}
-          {% set batteries.entities = batteries.entities + [{"setpoint":battery_setpoint_entity[i], "strategy": battery_strategy_entity[i], "value":0}] %}
+          {% set batteries.entities = batteries.entities + [{
+            "setpoint": battery_setpoint_entity[i],
+            "strategy": battery_strategy_entity[i],
+            "value": 0
+          }] %}
         {% endfor %}
+
         {{ batteries.entities }}
 
   - choose:
@@ -608,23 +700,25 @@ action:
             data:
               name: "Debug"
               message: >
+                Debug4 setpoints
                 battery_setpoints: {{ battery_setpoints }}
 
   - repeat:
-      for_each: |
+      for_each: >
         {{ battery_setpoints }}
       sequence:
         - if:
             - condition: template
-              value_template: |
+              value_template: >
                 {{ states(repeat.item.strategy) == "api" }}
           then:
             - action: number.set_value
               continue_on_error: true
               target:
-                entity_id: |
+                entity_id: >
                   {{ repeat.item.setpoint }}
               data:
-                value: |
+                value: >
                   {{ repeat.item.value | int }}
+
   - delay: !input update_interval
