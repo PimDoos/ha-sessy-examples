@@ -463,14 +463,14 @@ actions:
                   {% set raw_setpoint = setpoint_template | float(0) %}
 
                   {# grid limit check #}
-                  {% set predicted_net = corrected_net_load + raw_setpoint %}
+                  {% set predicted_net = corrected_net_load - raw_setpoint %}
                   {% if predicted_net > target_max %}
-                    {% set raw_setpoint =  (predicted_net - target_max) %}
+                    {% set raw_setpoint = corrected_net_load - target_max %}
                   {% elif predicted_net < target_min %}
-                    {% set raw_setpoint = (target_min - predicted_net) %}
+                    {% set raw_setpoint = corrected_net_load - target_min %}
                   {% else %}
                     {% set insiderange = true %}
-                  {% endif %}                
+                  {% endif %}                   
                   
                 {% else %}
 
