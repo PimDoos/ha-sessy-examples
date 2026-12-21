@@ -8,10 +8,16 @@ blueprint:
     Control Sessy Batteries (generated from the Marstek blueprint) according to a grid sensor and a target range or manual override
 
     **Version: 2.4**
-
-    Changed: Order by State of Charge is now off at 0 (was below 5)
+      
+    New: Smoothing near target  
     
-    Fixes & improvements: priority offset, standby mode check, grid unavailable stop, SOC unknown handling, log warnings.
+    Changed: Setpoint template is now used directly as setpoint (was net load), check your custom template  
+    
+    Changed: Order by State of Charge is now off at 0 (was below 5)  
+    
+    Improved: Batteries with unknown SOC are skipped, remainder of the setpoint goes to the first battery  
+    
+    Fixes & improvements: grid sensor unavailable stop, smoothing only inside the target range, offset entities accept decimals and kW, trigger ignores attribute changes, multiple matching entities, numbered debug messages.
     
 
     📘 [Information ](https://github.com/Tazzios/ha-marstek/tree/main/blueprints) and [documentation](https://github.com/Tazzios/ha-marstek/blob/main/blueprints/Documentation.md)
