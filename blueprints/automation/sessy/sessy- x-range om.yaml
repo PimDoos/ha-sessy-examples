@@ -605,28 +605,28 @@ actions:
       battery_strategy_entity: >
         {% set entities = namespace(strategy=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search", esv_strategy) | list | join("")] %}
+          {% set entities.strategy = entities.strategy + [device_entities(device_id) | list | select("search", esv_strategy) | first | default("")] %}
         {% endfor %}
         {{ entities.strategy[priority_offset:] + entities.strategy[:priority_offset] }}
 
       battery_setpoint_entity: >
         {% set entities = namespace(setpoint=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search", esv_setpoint) | list | join("")] %}
+          {% set entities.setpoint = entities.setpoint + [device_entities(device_id) | list | select("search", esv_setpoint) | first | default("")] %}
         {% endfor %}
         {{ entities.setpoint[priority_offset:] + entities.setpoint[:priority_offset] }}
 
       battery_soc_entity: >
         {% set entities = namespace(soc=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search", esv_soc) | list | join("")] %}
+          {% set entities.soc = entities.soc + [device_entities(device_id) | list | select("search", esv_soc) | first | default("")] %}
         {% endfor %}
         {{ entities.soc[priority_offset:] + entities.soc[:priority_offset] }}
 
       battery_state_entity: >
         {% set entities = namespace(state=[]) %}
         {% for device_id in device_ids %}
-          {% set entities.state = entities.state + [device_entities(device_id) | list | select("search", esv_state) | list | join("")] %}
+          {% set entities.state = entities.state + [device_entities(device_id) | list | select("search", esv_state) | first | default("")] %}
         {% endfor %}
         {{ entities.state[priority_offset:] + entities.state[:priority_offset] }}
 
@@ -647,28 +647,40 @@ actions:
 
   - variables:
       battery_setpoints: >
-        {% set num_optimal = ((setpoint | abs) / balancing_battery_power) | round(0,'ceil') %}
+        {% set per_battery = [balancing_battery_power, max_battery_power] | min %}
+        {% set num_optimal = ((setpoint | abs) / per_battery) | round(0,'ceil') %}
         {% set batteries = namespace(entities=[], available=[], standby=[]) %}
 
         {# Verdeel batteries in beschikbaar / standby #}
         {% for i in range(0,battery_count) %}
-          {% if batteries.available | count < num_optimal
+
+
+          {% if batteries.available | count < num_optimal 
             and states(battery_strategy_entity[i]) == "api"
             and states(battery_state_entity[i]) != "error"
-            and (states(battery_soc_entity[i]) | int >= min_battery_level or setpoint < 0)
             and (states(battery_state_entity[i]) != "battery_empty" or setpoint < 0)
-            and (states(battery_soc_entity[i]) | int <= max_battery_level or setpoint > 0)
-            and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0) %}
+            and (states(battery_state_entity[i]) != "battery_full" or setpoint > 0)
+            and is_number(states(battery_soc_entity[i]))
+            and (states(battery_soc_entity[i]) | int >= min_battery_level or setpoint < 0)
+            and (states(battery_soc_entity[i]) | int <= max_battery_level or setpoint > 0) %}
             {% set batteries.available = batteries.available + [i] %}
           {% else %}
             {% set batteries.standby = batteries.standby + [i] %}
-          {% endif %}
+          {% endif %}									 		 
         {% endfor %}
 
         {% set divisor = (batteries.available | count) if (batteries.available | count) > 0 else 1 %}
         {% for i in batteries.available %}
-          {% set value = (setpoint / divisor) | int %}
 
+                
+                    
+
+          {% set value = (setpoint / divisor) | int %}
+          {# Give the rounding remainder to the first battery #}
+          {% if loop.first %}
+            {% set value = value + (setpoint | int) - ((setpoint / divisor) | int) * divisor %}
+          {% endif %}
+          
           {# Pas max en min limieten toe #}
           {% set value = [[value, -max_battery_power] | max, max_battery_power] | min %}
           {% if value | abs < min_battery_power %}
@@ -681,7 +693,10 @@ actions:
           }] %}
         {% endfor %}
 
+
         {% for i in batteries.standby %}
+
+
           {% set batteries.entities = batteries.entities + [{
             "setpoint": battery_setpoint_entity[i],
             "strategy": battery_strategy_entity[i],
@@ -696,7 +711,7 @@ actions:
           - condition: template
             value_template: "{{ debug }}"
         sequence:
-          - service: logbook.log
+          - action: logbook.log
             data:
               name: "Debug"
               message: >
